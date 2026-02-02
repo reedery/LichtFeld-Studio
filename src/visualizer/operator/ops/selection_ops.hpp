@@ -17,7 +17,8 @@ namespace lfs::vis::op {
         Rectangle, // 1 - matches SelectionSubMode::Rectangle
         Polygon,   // 2 - matches SelectionSubMode::Polygon
         Lasso,     // 3 - matches SelectionSubMode::Lasso
-        Rings      // 4 - matches SelectionSubMode::Rings
+        Rings,     // 4 - matches SelectionSubMode::Rings
+        Bubble     // 5 - matches SelectionSubMode::Bubble
     };
 
     enum class SelectionOp : uint8_t {
@@ -59,6 +60,7 @@ namespace lfs::vis::op {
 
         void beginStroke(OperatorContext& ctx);
         void updateBrushSelection(double x, double y, OperatorContext& ctx);
+        void updateBubbleSelection(double x, double y, OperatorContext& ctx);
         void updateRectPreview(OperatorContext& ctx);
         void updateLassoPreview(OperatorContext& ctx);
         void updatePolygonPreview(OperatorContext& ctx);

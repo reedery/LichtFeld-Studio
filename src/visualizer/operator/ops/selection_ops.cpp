@@ -73,6 +73,9 @@ namespace lfs::vis::op {
         if (mode_ == SelectionMode::Brush || mode_ == SelectionMode::Rings) {
             last_stroke_pos_ = glm::vec2(static_cast<float>(x), static_cast<float>(y));
             updateBrushSelection(x, y, ctx);
+        } else if (mode_ == SelectionMode::Bubble) {
+            last_stroke_pos_ = glm::vec2(static_cast<float>(x), static_cast<float>(y));
+            updateBubbleSelection(x, y, ctx);
         } else if (mode_ == SelectionMode::Rectangle) {
             rect_start_ = glm::vec2(static_cast<float>(x), static_cast<float>(y));
             rect_end_ = rect_start_;
@@ -110,6 +113,8 @@ namespace lfs::vis::op {
 
             if (mode_ == SelectionMode::Brush || mode_ == SelectionMode::Rings) {
                 updateBrushSelection(x, y, ctx);
+            } else if (mode_ == SelectionMode::Bubble) {
+                updateBubbleSelection(x, y, ctx);
             } else if (mode_ == SelectionMode::Rectangle) {
                 rect_end_ = glm::vec2(static_cast<float>(x), static_cast<float>(y));
                 updateRectPreview(ctx);
@@ -337,6 +342,67 @@ namespace lfs::vis::op {
             rm->setBrushState(true, final_x, final_y, scaled_radius, add_mode, nullptr);
             last_stroke_pos_ = current_pos;
         }
+
+        rm->setPreviewSelection(&stroke_selection_, add_mode);
+    }
+
+    void SelectionStrokeOperator::updateBubbleSelection(double x, double y, OperatorContext& ctx) {
+        if (!stroke_selection_.is_valid()) {
+            return;
+        }
+
+        auto* rm = services().renderingOrNull();
+        auto* gm = services().guiOrNull();
+        if (!rm || !gm || !gm->getViewer()) {
+            return;
+        }
+
+        const auto& viewport = gm->getViewer()->getViewport();
+        const auto bounds = getViewportBounds();
+        const auto& cached = rm->getCachedResult();
+
+        const int render_w = cached.image ? static_cast<int>(cached.image->size(2)) : static_cast<int>(viewport.windowSize.x);
+        const int render_h = cached.image ? static_cast<int>(cached.image->size(1)) : static_cast<int>(viewport.windowSize.y);
+
+        if (bounds.width <= 0 || bounds.height <= 0) {
+            return;
+        }
+
+        const float scale_x = static_cast<float>(render_w) / bounds.width;
+        const float scale_y = static_cast<float>(render_h) / bounds.height;
+        const bool add_mode = (op_ != SelectionOp::Remove);
+
+        const auto node_mask = ctx.scene().getSelectedNodeMask();
+        const auto transform_indices = ctx.scene().getScene().getTransformIndices();
+
+        // Bubble selection: use brush selection as base, but with 3D sphere logic
+        // TODO: Implement true 3D sphere selection using gaussian positions
+        // For now, use brush selection with larger radius as placeholder
+        constexpr float STEP_FACTOR = 0.5f;
+        const glm::vec2 current_pos(static_cast<float>(x), static_cast<float>(y));
+        const glm::vec2 delta = current_pos - last_stroke_pos_;
+        const float scaled_radius = brush_radius_ * scale_x * 1.5f; // Larger radius for bubble
+        const int num_steps = std::max(1, static_cast<int>(std::ceil(glm::length(delta) / (brush_radius_ * STEP_FACTOR))));
+
+        for (int i = 0; i < num_steps; ++i) {
+            const float t = (num_steps == 1) ? 1.0f : static_cast<float>(i + 1) / static_cast<float>(num_steps);
+            const glm::vec2 pos = last_stroke_pos_ + delta * t;
+            const float image_x = (pos.x - bounds.x) * scale_x;
+            const float image_y = (pos.y - bounds.y) * scale_y;
+            rm->brushSelect(image_x, image_y, scaled_radius, stroke_selection_);
+        }
+
+        if (transform_indices && !node_mask.empty()) {
+            lfs::rendering::filter_selection_by_node_mask(stroke_selection_, *transform_indices, node_mask);
+        }
+        if (use_depth_filter_) {
+            rm->applyCropFilter(stroke_selection_);
+        }
+
+        const float final_x = (current_pos.x - bounds.x) * scale_x;
+        const float final_y = (current_pos.y - bounds.y) * scale_y;
+        rm->setBrushState(true, final_x, final_y, scaled_radius, add_mode, nullptr);
+        last_stroke_pos_ = current_pos;
 
         rm->setPreviewSelection(&stroke_selection_, add_mode);
     }
